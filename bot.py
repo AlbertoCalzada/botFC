@@ -269,9 +269,11 @@ async def handle_post(
     decoded = decode_blocks(post_blocks(post))
     text, keyboard = message_for(post, decoded)
 
-    codes = ", ".join(c.code for c in decoded.candidates) or "sin códigos"
+    count = len(decoded.candidates)
     when = (post.get("post_date") or "")[:16]
-    log(f"número {post_id} ({when}): {codes}")
+    # No se imprimen los códigos: en un repo público los logs de Actions son
+    # públicos. El mensaje de Telegram ya te los lleva a ti.
+    log(f"número {post_id} ({when}): {count} candidato(s)")
 
     if dry_run or not send:
         print("-" * 60)
