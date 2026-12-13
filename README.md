@@ -137,10 +137,50 @@ hash del cuerpo de los dos últimos números y, durante 48 h, si cambian y
 aparecen códigos nuevos, te manda otro aviso solo con los añadidos. Se puede
 ajustar con `RECHECK_HOURS` y `RECHECK_POSTS`.
 
+### 3.5. Reloj externo (importante desde 2026)
+
+GitHub degradó los cron programados: desde finales de agosto de 2026 la
+mayoría de workflows `*/5` corren **1-3 veces al día** en vez de 288, también
+en repos nuevos. El workflow sigue siendo válido; lo que falla es el reloj.
+
+La solución es disparar `workflow_dispatch` desde fuera. `qstash_setup.py`
+crea un schedule de **Upstash QStash** (la misma cuenta que ya usas para el
+estado) que pulsa ese botón **cada 2 minutos**. El plan gratuito de QStash da
+1.000 mensajes/día y esto gasta 720.
+
+1. Crea un token **fine-grained** de GitHub:
+   [github.com/settings/personal-access-tokens/new](https://github.com/settings/personal-access-tokens/new)
+   - Nombre: `botfc-dispatch`
+   - Expiración: 1 año
+   - Repository access: **Only select repositories → botFC**
+   - Permissions → Repository permissions → **Actions: Read and write**
+     (Metadata se marca sola).
+2. Copia el **QSTASH_TOKEN** de la consola: [console.upstash.com/qstash](https://console.upstash.com/qstash)
+   → pestaña **Environment Keys** / **Tokens**.
+3. En el proyecto:
+
+   ```powershell
+   py qstash_setup.py
+   ```
+
+   Pide los dos tokens sin mostrarlos, comprueba el de GitHub disparando el
+   workflow una vez y crea el schedule. No los guarda en ningún archivo.
+
+Comprobación:
+
+- **QStash → Schedules**: el schedule `botfc-dispatch` con entregas en 204.
+- **GitHub → Actions**: una ejecución nueva cada 2 minutos, disparador
+  `workflow_dispatch`.
+
+El cron de GitHub se deja como respaldo (si algún día vuelve a funcionar,
+simplemente coincidirán dos pasadas; el estado evita duplicados). Para borrar
+el schedule: `py qstash_setup.py --delete`.
+
 Notas honestas sobre GitHub Actions:
 
-- El cron **no es exacto**: en horas punta puede retrasarse 5-15 minutos. Si el
-  PC está encendido, `bot.py --loop` es mucho más rápido.
+- El cron **no es fiable** desde 2026: GitHub lo ejecuta en barridos y puede
+  tardar horas. Para eso está el reloj externo de QStash (sección 3.5). Si el
+  PC está encendido, `bot.py --loop` es aún más rápido.
 - GitHub **desactiva los cron tras 60 días sin actividad** en el repo. Por eso
   hay un workflow `keepalive.yml` que hace un commit mensual. Si aun así se
   desactiva, entra en Actions y pulsa *Enable workflow*.
@@ -183,6 +223,7 @@ py tests/test_decode.py
 botFC/
 ├── bot.py                     # vigilante + envío a Telegram
 ├── decode.py                  # decodificador (texto → códigos)
+├── qstash_setup.py            # reloj externo (QStash → workflow_dispatch)
 ├── tests/test_decode.py       # 13 casos reales
 ├── requirements.txt
 ├── .env.example
@@ -201,4 +242,6 @@ botFC/
 | Telegram 403 | No has hablado antes con el bot, o `TG_CHAT` no es tu chat |
 | `copy_text` no aparece | Tu Telegram es antiguo; el texto en `<code>` también copia al tocarlo. El bot reintenta sin esos botones |
 | Avisa del mismo número siempre | Falta Upstash en GitHub Actions (el workflow exige las dos variables) |
+| Sale número nuevo y no avisa | Mira QStash → Schedules/Logs: schedule borrado, entregas en 401/403 (token caducado) o límite diario |
+| El workflow solo corre al pulsar Run | El cron de GitHub está degradado; monta el reloj externo (sección 3.5) |
 | No avisa en semanas | Es normal: la newsletter es irregular |
