@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      test:
+        description: "Enviar solo un mensaje de prueba a Telegram"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,7 +35,12 @@ jobs:
         run: python tests/test_decode.py
 
       - name: Comprobar newsletter
-        run: python bot.py --once
+        run: |
+          if [ "${{ inputs.test }}" = "true" ]; then
+            python bot.py --test
+          else
+            python bot.py --once
+          fi
         env:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
