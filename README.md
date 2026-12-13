@@ -156,7 +156,7 @@ estado) que pulsa ese botón **cada 2 minutos**. El plan gratuito de QStash da
    - Permissions → Repository permissions → **Actions: Read and write**
      (Metadata se marca sola).
 2. Copia el **QSTASH_TOKEN** de la consola: [console.upstash.com/qstash](https://console.upstash.com/qstash)
-   → pestaña **Environment Keys** / **Tokens**.
+   → parte superior, sección **Quickstart**.
 3. En el proyecto:
 
    ```powershell
