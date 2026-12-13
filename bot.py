@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import html
 import json
 import os
@@ -64,6 +65,10 @@ EXCHANGE_URL = os.getenv("EXCHANGE_URL", "https://forocoches.com/codigo/").strip
 POLL_SECONDS = float(os.getenv("POLL_SECONDS", "45"))
 FIRST_RUN_HOURS = float(os.getenv("FIRST_RUN_HOURS", "12"))
 MAX_POSTS_PER_RUN = int(os.getenv("MAX_POSTS_PER_RUN", "3"))
+# Los números se editan a menudo justo después de publicarse (códigos añadidos
+# o corregidos). Se revisan las últimas ediciones durante unas horas.
+RECHECK_HOURS = float(os.getenv("RECHECK_HOURS", "48"))
+RECHECK_POSTS = int(os.getenv("RECHECK_POSTS", "2"))
 STATE_KEY = "fc:last_id"
 
 _default_state = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "botFC" / "state.json"
@@ -214,10 +219,16 @@ async def tg_send(
     return False
 
 
-def message_for(post: dict, decoded: Decoded) -> tuple[str, dict | None]:
+def message_for(
+    post: dict,
+    decoded: Decoded,
+    *,
+    updated: bool = False,
+    codes_override: list[str] | None = None,
+) -> tuple[str, dict | None]:
     title = html.escape(post.get("title") or "Newsletter")
     link = post.get("canonical_url") or post.get("url") or "https://newsletter.forocoches.com"
-    codes = [c.code for c in decoded.candidates]
+    codes = codes_override if codes_override is not None else [c.code for c in decoded.candidates]
 
     if not codes:
         text = (
@@ -229,12 +240,14 @@ def message_for(post: dict, decoded: Decoded) -> tuple[str, dict | None]:
         )
         return text, None
 
-    lines = [
-        "🔑 <b>Invis · Newsletter de ForoCoches</b>",
-        f"<i>{title}</i>",
-        "",
-        "Toca para copiar:",
-    ]
+    if updated:
+        header = "🆕 <b>Códigos nuevos · Newsletter de ForoCoches</b>"
+        intro = "El número se ha editado y han aparecido estos códigos:"
+    else:
+        header = "🔑 <b>Invis · Newsletter de ForoCoches</b>"
+        intro = "Toca para copiar:"
+
+    lines = [header, f"<i>{title}</i>", "", intro]
     lines += [f"<code>{html.escape(code)}</code>" for code in codes]
     if decoded.instruction:
         lines += ["", f"Regla: <i>{html.escape(decoded.instruction)}</i>"]
@@ -258,13 +271,30 @@ def post_blocks(post: dict) -> list[str]:
     return [node.get_text(" ", strip=True) for node in nodes if node.get_text(strip=True)]
 
 
+def body_hash(post: dict) -> str:
+    return hashlib.sha1((post.get("body_html") or "").encode("utf-8")).hexdigest()
+
+
+def _parse_codes(raw: str | None) -> list[str]:
+    """Códigos guardados en el estado (JSON). Tolera el formato viejo '1'."""
+    if not raw:
+        return []
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return []
+    if not isinstance(value, list):
+        return []
+    return [str(code) for code in value]
+
+
 async def handle_post(
     session: aiohttp.ClientSession,
     state: JsonState | UpstashState,
     post: dict,
     send: bool,
     dry_run: bool,
-) -> None:
+) -> bool:
     post_id = str(post["id"])
     decoded = decode_blocks(post_blocks(post))
     text, keyboard = message_for(post, decoded)
@@ -281,12 +311,16 @@ async def handle_post(
         if keyboard:
             print(json.dumps(keyboard, ensure_ascii=False))
         print("-" * 60)
-    else:
-        if not await tg_send(session, text, keyboard):
-            log("no se pudo enviar; no marco el número como visto")
-            return
+        return True
 
-    await state.set(f"fc:sent:{post_id}", "1")
+    if not await tg_send(session, text, keyboard):
+        log("no se pudo enviar; no marco el número como visto")
+        return False
+
+    codes = [c.code for c in decoded.candidates]
+    await state.set(f"fc:sent:{post_id}", json.dumps(codes, ensure_ascii=False))
+    await state.set(f"fc:hash:{post_id}", body_hash(post))
+    return True
 
 
 async def check_once(
@@ -313,29 +347,91 @@ async def check_once(
 
     if not last:
         newest = posts[-1]
-        await state.set(STATE_KEY, str(newest["id"]))
         recent = [p for p in posts if age_hours(p) <= FIRST_RUN_HOURS]
         log(f"primera ejecución: {len(recent)} números recientes de {len(posts)}")
+        ok = True
         for post in recent:
-            if await state.get(f"fc:sent:{post['id']}"):
+            if await state.get(f"fc:sent:{post['id']}") is not None:
                 continue
-            await handle_post(session, state, post, send=send, dry_run=dry_run)
+            if not await handle_post(session, state, post, send=send, dry_run=dry_run):
+                ok = False
+                break
+        if ok:
+            await state.set(STATE_KEY, str(newest["id"]))
         return len(recent)
 
     new = [p for p in posts if int(p["id"]) > int(last)]
-    if not new:
-        return 0
     if len(new) > MAX_POSTS_PER_RUN:
         log(f"{len(new)} números nuevos; proceso sólo los {MAX_POSTS_PER_RUN} últimos")
         new = new[-MAX_POSTS_PER_RUN:]
 
+    processed: list[int] = []
     for post in new:
-        if await state.get(f"fc:sent:{post['id']}"):
+        if await state.get(f"fc:sent:{post['id']}") is not None:
+            processed.append(int(post["id"]))
             continue
-        await handle_post(session, state, post, send=send, dry_run=dry_run)
+        if not await handle_post(session, state, post, send=send, dry_run=dry_run):
+            break
+        processed.append(int(post["id"]))
 
-    await state.set(STATE_KEY, str(max(int(p["id"]) for p in new)))
+    if processed:
+        await state.set(STATE_KEY, str(max(processed)))
+
+    await recheck_recent(session, state, posts, send=send, dry_run=dry_run)
     return len(new)
+
+
+async def recheck_recent(
+    session: aiohttp.ClientSession,
+    state: JsonState | UpstashState,
+    posts: list[dict],
+    *,
+    send: bool = True,
+    dry_run: bool = False,
+) -> None:
+    """Si un número ya enviado se edita y añade códigos, avisa otra vez."""
+    for post in posts[-RECHECK_POSTS:]:
+        if age_hours(post) > RECHECK_HOURS:
+            continue
+
+        post_id = str(post["id"])
+        sent_raw = await state.get(f"fc:sent:{post_id}")
+        if sent_raw is None:
+            continue  # todavía no se ha procesado
+
+        digest = body_hash(post)
+        old_hash = await state.get(f"fc:hash:{post_id}")
+        if old_hash == digest:
+            continue
+        if old_hash is None:
+            # Estado viejo sin hash: se toma como base sin reenviar nada.
+            await state.set(f"fc:hash:{post_id}", digest)
+            continue
+
+        decoded = decode_blocks(post_blocks(post))
+        new_codes = [c.code for c in decoded.candidates]
+        old_codes = _parse_codes(sent_raw)
+        additions = [code for code in new_codes if code not in old_codes]
+
+        if additions:
+            log(f"número {post_id} editado: {len(additions)} código(s) nuevo(s)")
+            text, keyboard = message_for(
+                post, decoded, updated=True, codes_override=additions
+            )
+            if dry_run or not send:
+                print("-" * 60)
+                print(text)
+                if keyboard:
+                    print(json.dumps(keyboard, ensure_ascii=False))
+                print("-" * 60)
+                continue
+            if not await tg_send(session, text, keyboard):
+                log("no se pudo enviar la actualización; se reintentará")
+                continue
+            merged = old_codes + additions
+            await state.set(f"fc:sent:{post_id}", json.dumps(merged, ensure_ascii=False))
+
+        await state.set(f"fc:hash:{post_id}", digest)
 
 
 async def run_loop(session: aiohttp.ClientSession, state, send: bool) -> None:

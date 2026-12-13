@@ -32,6 +32,7 @@ GitHub Actions (cada 5 min)
 | Quita la basura según la regla del número | No resuelve captchas |
 | Ordena y envía hasta 3 candidatos | No comprueba si están usados |
 | Manda aviso aunque no encuentre códigos | No vigila Telegram ni YouTube (no publican códigos) |
+| Revisa ediciones del número durante 48 h y avisa de códigos nuevos | No repite códigos que ya te ha mandado |
 
 ## Requisitos
 
@@ -124,7 +125,17 @@ secret**. Crea estos cuatro:
 
 El workflow `.github/workflows/watch.yml` corre cada 5 minutos, ejecuta los
 tests del decodificador y llama a `bot.py --once`. También puedes lanzarlo a
-mano desde **Actions → vigilar-newsletter → Run workflow**.
+mano desde **Actions → vigilar-newsletter → Run workflow**:
+
+- **Sin marcar nada**: una pasada normal (como el cron).
+- **Marcando “Enviar solo un mensaje de prueba a Telegram”**: manda un
+  `✅ Prueba` usando los secretos del repo. Sirve para verificar la cadena
+  GitHub → Telegram sin esperar a que salga un número nuevo.
+
+Los números se editan a veces justo después de publicarse. El bot guarda un
+hash del cuerpo de los dos últimos números y, durante 48 h, si cambian y
+aparecen códigos nuevos, te manda otro aviso solo con los añadidos. Se puede
+ajustar con `RECHECK_HOURS` y `RECHECK_POSTS`.
 
 Notas honestas sobre GitHub Actions:
 
