@@ -137,12 +137,26 @@ def test_texto_plano():
     assert got == ["9nUPDxzvJ", "KYn72bEzf"], got
 
 
-def test_max_tres_candidatos():
+def test_tope_de_candidatos_configurable():
     blocks = [
         "h84xDcG? cDS3Qw?Y GUm2?RYw qubzC?CA",
         "quitad los signos de interrogación",
     ]
-    assert len(decode_blocks(blocks).candidates) <= 3
+    assert len(decode_blocks(blocks, max_candidates=3).candidates) <= 3
+
+
+def test_seis_codigos_no_se_recortan():
+    """Los números antiguos traían 6-8 códigos; por defecto caben 6."""
+    blocks = [
+        "aB3dE5gH7",
+        "kL9mN2pQ4",
+        "rS6tU8vW1",
+        "xY2zA4bC6",
+        "dE7fG9hJ3",
+        "kM4nP6qR8",
+    ]
+    got = [c.code for c in decode_blocks(blocks).candidates]
+    assert len(got) == 6, got
 
 
 # --------------------------------------------------------------------------

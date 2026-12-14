@@ -24,7 +24,9 @@ __all__ = ["Candidate", "Decoded", "decode_blocks", "decode_text"]
 # (puntos, guiones, comas, '?') porque el formato cambia cada semana.
 TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._,\-?]{6,25}$")
 MIN_ALNUM = 7
-MAX_CANDIDATES = 3
+# Tope de candidatos que se devuelven. Los números antiguos llegaron a traer
+# 6-8 códigos; bot.py puede sobrescribirlo con la variable MAX_CODES.
+MAX_CANDIDATES = 6
 
 INSTRUCTION_RE = re.compile(
     r"(?i)\b(quita|quitar|quitad|quitarle|quitarles|sobra|sobran|elimina|eliminad|"

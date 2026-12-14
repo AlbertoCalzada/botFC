@@ -65,6 +65,8 @@ EXCHANGE_URL = os.getenv("EXCHANGE_URL", "https://forocoches.com/codigo/").strip
 POLL_SECONDS = float(os.getenv("POLL_SECONDS", "45"))
 FIRST_RUN_HOURS = float(os.getenv("FIRST_RUN_HOURS", "12"))
 MAX_POSTS_PER_RUN = int(os.getenv("MAX_POSTS_PER_RUN", "3"))
+# Cuántos códigos como máximo se muestran por aviso (los mejores puntuados).
+MAX_CODES = max(1, int(os.getenv("MAX_CODES") or "6"))
 # Los números se editan a menudo justo después de publicarse (códigos añadidos
 # o corregidos). Se revisan las últimas ediciones durante unas horas.
 RECHECK_HOURS = float(os.getenv("RECHECK_HOURS", "48"))
@@ -296,7 +298,7 @@ async def handle_post(
     dry_run: bool,
 ) -> bool:
     post_id = str(post["id"])
-    decoded = decode_blocks(post_blocks(post))
+    decoded = decode_blocks(post_blocks(post), max_candidates=MAX_CODES)
     text, keyboard = message_for(post, decoded)
 
     count = len(decoded.candidates)
@@ -408,7 +410,7 @@ async def recheck_recent(
             await state.set(f"fc:hash:{post_id}", digest)
             continue
 
-        decoded = decode_blocks(post_blocks(post))
+        decoded = decode_blocks(post_blocks(post), max_candidates=MAX_CODES)
         new_codes = [c.code for c in decoded.candidates]
         old_codes = _parse_codes(sent_raw)
         additions = [code for code in new_codes if code not in old_codes]

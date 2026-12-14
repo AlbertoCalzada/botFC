@@ -30,7 +30,7 @@ GitHub Actions (cada 5 min)
 |---|---|
 | Detecta el número nuevo (API pública de Substack) | No canjea códigos |
 | Quita la basura según la regla del número | No resuelve captchas |
-| Ordena y envía hasta 3 candidatos | No comprueba si están usados |
+| Ordena y envía hasta 6 candidatos (ajustable con `MAX_CODES`) | No comprueba si están usados |
 | Manda aviso aunque no encuentre códigos | No vigila Telegram ni YouTube (no publican códigos) |
 | Revisa ediciones del número durante 48 h y avisa de códigos nuevos | No repite códigos que ya te ha mandado |
 
@@ -121,6 +121,11 @@ secret**. Crea estos cuatro:
 | `UPSTASH_URL` | URL REST de Upstash (sin `/` final) |
 | `UPSTASH_TOKEN` | token REST de Upstash |
 
+Opcional: cuántos códigos se muestran como máximo por aviso. Por defecto 6.
+Para cambiarlo en la nube, crea una **repository variable** (pestaña
+*Variables*, no *Secrets*) llamada `MAX_CODES` con el número. En local se pone
+en `.env`.
+
 ### 3.4. Listo
 
 El workflow `.github/workflows/watch.yml` corre cada 5 minutos, ejecuta los
@@ -208,9 +213,10 @@ py tests/test_decode.py
 
 ## Límites conocidos
 
-- **Máximo 3 candidatos** por aviso. Cada intento cuesta un captcha; mandar 10
-  solo quema intentos. En números antiguos con 6-8 códigos se muestran los 3
-  primeros.
+- **Hasta 6 candidatos** por aviso. Cada intento cuesta un captcha; mandar 10
+  solo quema intentos. El decodificador puntúa las variantes y muestra las
+  mejores. En números antiguos con 6-8 códigos se muestran 6; si quieres subir
+  el tope, define `MAX_CODES` (por ejemplo `MAX_CODES=8`).
 - Semanas con `?`: no se sabe si el `?` sobra o sustituye a un carácter. Se
   ofrecen ambas variantes y se ordenan por probabilidad.
 - El número del 28-nov-2025 cambió las reglas (modelos de TV Samsung): el bot
@@ -224,7 +230,7 @@ botFC/
 ├── bot.py                     # vigilante + envío a Telegram
 ├── decode.py                  # decodificador (texto → códigos)
 ├── qstash_setup.py            # reloj externo (QStash → workflow_dispatch)
-├── tests/test_decode.py       # 13 casos reales
+├── tests/test_decode.py       # 14 casos reales
 ├── requirements.txt
 ├── .env.example
 ├── .github/workflows/

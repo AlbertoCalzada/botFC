@@ -46,3 +46,4 @@ jobs:
           TG_CHAT: ${{ secrets.TG_CHAT }}
           UPSTASH_URL: ${{ secrets.UPSTASH_URL }}
           UPSTASH_TOKEN: ${{ secrets.UPSTASH_TOKEN }}
+          MAX_CODES: ${{ vars.MAX_CODES }}
